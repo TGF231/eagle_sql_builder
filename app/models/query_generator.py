@@ -9,6 +9,10 @@ log = logging.getLogger(__name__)
 OPERATORS = ["=", "<>", ">", "<", ">=", "<=", "LIKE", "STARTING WITH", "CONTAINING",
              "IN", "BETWEEN", "IS NULL", "IS NOT NULL"]
 NO_VALUE_OPS = {"IS NULL", "IS NOT NULL"}
+# Operadores de subconsulta (FK): rótulo na UI -> palavra-chave SQL.
+# O valor da condição contém o SELECT interno já montado.
+SUB_OPS = {"IN (SUBSELECT)": "IN", "NOT IN (SUBSELECT)": "NOT IN",
+           "EXISTS (SUBSELECT)": "EXISTS", "NOT EXISTS (SUBSELECT)": "NOT EXISTS"}
 
 
 @dataclass
@@ -82,7 +86,14 @@ class QueryGenerator:
             if not c.column:
                 continue
             op = c.operator.upper()
-            if op in NO_VALUE_OPS:
+            if op in SUB_OPS:
+                if not c.value.strip():
+                    continue
+                word = SUB_OPS[op]
+                sub = c.value.strip().rstrip(";")
+                expr = (f"{c.column} {word} ({sub})" if word in ("IN", "NOT IN")
+                        else f"{word} ({sub})")
+            elif op in NO_VALUE_OPS:
                 expr = f"{c.column} {op}"
             elif op == "BETWEEN":
                 expr = (f"{c.column} BETWEEN {self._literal(table, c.column, c.value)}"
@@ -98,6 +109,10 @@ class QueryGenerator:
                 expr = f"{c.column} {op} {self._literal(table, c.column, c.value)}"
             parts.append(expr if not parts else f"{c.connector} {expr}")
         return " ".join(parts)
+
+    def where_sql(self, table: str, conds: list[Condition]) -> str:
+        """API pública do construtor de WHERE (usada pelo diálogo de subselect)."""
+        return self._where_clause(table, conds)
 
     # ---------- geradores ----------
     def select_sql(self, s: SelectSpec) -> str:

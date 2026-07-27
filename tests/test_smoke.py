@@ -71,3 +71,28 @@ ctrl = qc.QueryController(_Cfg, type("C", (), {"tables": tables, "run_select": _
 h, r, has_next = ctrl.execute_select_page("SELECT * FROM CFOP;", page=3, page_size=100)
 assert len(r) == 100 and has_next
 print("PAGINACAO OK ✓")
+
+# Subselect por FK: exatamente o cenário RECEBIMENTOS.ARECEBER_ID -> ARECEBER
+rec, arc = tables["RECEBIMENTOS"], tables["ARECEBER"]
+fk = next(f for f in rec.fks if f.ref_table == "ARECEBER")
+assert fk.columns == ["ARECEBER_ID"] and fk.ref_columns == ["ARECEBER_ID"]
+assert arc.column("ARECEBER_SALDO") is not None
+
+sub_in = "SELECT ARECEBER_ID FROM ARECEBER WHERE ARECEBER_SALDO = 0"
+dl = g.delete_sql(DeleteSpec(table="RECEBIMENTOS",
+    where=[Condition("ARECEBER_ID", "IN (SUBSELECT)", sub_in)]))
+assert dl == f"DELETE FROM RECEBIMENTOS\nWHERE ARECEBER_ID IN ({sub_in})", dl
+print(dl, "\n---")
+
+sub_ex = ("SELECT 1 FROM ARECEBER WHERE ARECEBER.ARECEBER_ID = RECEBIMENTOS.ARECEBER_ID"
+          " AND (ARECEBER_SALDO = 0)")
+dl2 = g.delete_sql(DeleteSpec(table="RECEBIMENTOS",
+    where=[Condition("ARECEBER_ID", "NOT EXISTS (SUBSELECT)", sub_ex)]))
+assert dl2 == f"DELETE FROM RECEBIMENTOS\nWHERE NOT EXISTS ({sub_ex})", dl2
+
+# where_sql público + subselect combinado com condição comum
+w = g.where_sql("RECEBIMENTOS", [
+    Condition("RECEBIMENTO_DATA", ">=", "2026-01-01"),
+    Condition("ARECEBER_ID", "NOT IN (SUBSELECT)", sub_in, connector="AND")])
+assert "RECEBIMENTO_DATA >= '2026-01-01' AND ARECEBER_ID NOT IN (" in w, w
+print("SUBSELECT OK ✓")

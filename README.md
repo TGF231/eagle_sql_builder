@@ -38,3 +38,11 @@ app/models       firebird_connection.py (fdb + RDB$), ddl_parser.py, query_gener
 app/views        main_window.py, query_builder_view.py, results_view.py
 app/controllers  connection_controller.py, query_controller.py
 ```
+
+## Subselect por FK (WHERE)
+Quando a coluna escolhida numa condição WHERE participa de uma FK, o botão **Sub…** é
+habilitado e os operadores `IN/NOT IN/EXISTS/NOT EXISTS (SUBSELECT)` aparecem. A subjanela
+abre o construtor de WHERE **da tabela referenciada** (recursivo: FKs dela também abrem
+subselects) e gera, por exemplo:
+`DELETE FROM RECEBIMENTOS WHERE ARECEBER_ID IN (SELECT ARECEBER_ID FROM ARECEBER WHERE ARECEBER_SALDO = 0)`.
+`EXISTS/NOT EXISTS` geram subconsulta correlacionada (`SELECT 1 ... WHERE ref.col = pai.col`).

@@ -260,17 +260,16 @@ class MainWindow(QMainWindow):
             it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             it.setCheckState(Qt.CheckState.Unchecked)
             self.sel_cols.addItem(it)
-        self.sel_where.set_columns(cols)
+        self.sel_where.set_context(t, self.conn_ctrl.tables)
         self.sel_order.set_columns(cols)
 
     def _dml_table_changed(self, kind: str, name: str):
         w = getattr(self, f"w_{kind.lower()}")
         t = self.conn_ctrl.tables.get(name)
-        cols = [c.name for c in t.columns] if t else []
         if w["mapper"]:
             w["mapper"].load_table(t)
         if w["where"]:
-            w["where"].set_columns(cols)
+            w["where"].set_context(t, self.conn_ctrl.tables)
 
     # ---------------- ações ----------------
     def _browse_fdb(self):
