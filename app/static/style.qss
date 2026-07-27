@@ -1,0 +1,11 @@
+QMainWindow, QWidget { font-size: 12px; }
+QGroupBox { font-weight: bold; border: 1px solid #b8b8b8; border-radius: 6px; margin-top: 10px; padding-top: 14px; }
+QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
+QPushButton { padding: 5px 12px; border: 1px solid #8a8a8a; border-radius: 4px; background: #f2f2f2; }
+QPushButton:hover { background: #e2ecf7; }
+QPushButton#primary { background: #2d6cdf; color: white; font-weight: bold; border-color: #1f4fa8; }
+QPushButton#primary:hover { background: #1f5bc4; }
+QPlainTextEdit { font-family: Consolas, 'Courier New', monospace; font-size: 12px; }
+QTableWidget, QTableView { gridline-color: #d0d0d0; }
+QLabel#warn { color: #b03a00; }
+QLabel#hint { color: #666; font-size: 11px; }
