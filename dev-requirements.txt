@@ -1,0 +1,4 @@
+# Ferramentas de desenvolvimento (não necessárias para rodar a aplicação)
+pyside6-essentials>=6.6   # Qt Designer para editar app/views/ui/*.ui
+ruff>=0.5                 # análise estática
+# NÃO instale pyqt6-tools: abandonado, exige qmake e quebra em Python 3.12+

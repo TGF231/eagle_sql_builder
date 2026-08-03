@@ -2,7 +2,7 @@
 import logging
 import os
 
-from ..models.ddl_parser import Table, parse_ddl_file
+from ..models.ddl_parser import Table, parse_ddl_file, parse_triggers_file
 from ..models.firebird_connection import FirebirdConnection
 
 log = logging.getLogger(__name__)
@@ -13,23 +13,35 @@ class ConnectionController:
         self.cfg = cfg
         self.conn: FirebirdConnection | None = None
         self.tables: dict[str, Table] = {}
+        self.triggers: dict[str, str] = {}
         self.source = "nenhuma"
 
     def load_ddl_file(self, path: str | None = None) -> int:
-        path = path or self.cfg.DDL_FILE
+        if not path:
+            cands = getattr(self.cfg, "DDL_FILES", [self.cfg.DDL_FILE])
+            path = next((p for p in cands if os.path.isfile(p)), cands[-1])
         self.tables = parse_ddl_file(path)
+        self.triggers = parse_triggers_file(path)
         self.source = f"DDL: {os.path.basename(path)}"
         return len(self.tables)
 
-    def connect(self, fdb_path: str, user: str, password: str, host: str | None = None) -> int:
-        if not host and not os.path.isfile(fdb_path):
+    def connect(self, fdb_path: str, user: str, password: str, host: str | None = None,
+                alias: str | None = None) -> int:
+        db = (alias or fdb_path).strip()
+        if not db:
+            raise ValueError("Informe o caminho do .FDB ou um alias.")
+        if not alias and not host and not os.path.isfile(fdb_path):
             raise FileNotFoundError(f"Arquivo FDB não encontrado: {fdb_path}")
         self.disconnect()
-        self.conn = FirebirdConnection(fdb_path, user, password, self.cfg.CHARSET, host)
+        self.conn = FirebirdConnection(db, user, password, self.cfg.CHARSET, host)
         self.conn.connect()
         try:
             self.tables = self.conn.load_metadata()
-            self.source = f"Banco: {os.path.basename(fdb_path)}"
+            try:
+                self.triggers = self.conn.load_triggers()
+            except Exception as e:
+                log.warning("Triggers do banco indisponíveis: %s", e)
+            self.source = f"Banco: {alias or os.path.basename(fdb_path)}"
         except Exception as e:
             log.warning("Metadados do banco falharam (%s); mantendo DDL.", e)
             if not self.tables:

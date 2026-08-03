@@ -4,8 +4,8 @@ from PyQt6.QtGui import QFontMetrics
 from PyQt6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBox,
                              QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                              QMessageBox, QPlainTextEdit, QPushButton,
-                             QTableWidget, QTableWidgetItem, QVBoxLayout,
-                             QWidget)
+                             QSizePolicy, QTableWidget, QTableWidgetItem,
+                             QVBoxLayout, QWidget)
 
 from ..models.ddl_parser import ForeignKey, Table
 from ..models.query_generator import (NO_VALUE_OPS, OPERATORS, SUB_OPS,
@@ -22,13 +22,25 @@ def ident_px_width(widget=None) -> int:
 
 
 def make_identifier_combo(editable: bool = True) -> QComboBox:
-    """Combo cuja largura mínima (caixa E popup) acomoda 31 caracteres."""
+    """Combo para identificadores: a CAIXA acompanha a célula/layout livremente;
+    apenas a LISTA suspensa (popup) garante largura para 31 caracteres, então os
+    nomes nunca aparecem truncados ao abrir o dropdown."""
     cb = QComboBox()
     cb.setEditable(editable)
     cb.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-    px = ident_px_width(cb)
-    cb.setMinimumWidth(px)
-    cb.view().setMinimumWidth(px)  # popup nunca trunca os nomes
+    cb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+    cb.view().setMinimumWidth(ident_px_width(cb))
+    return cb
+
+
+def _fit_cell_combo(cb: QComboBox) -> QComboBox:
+    """Caixa segue a largura da célula (nunca sobrepõe vizinhas); popup abre
+    com largura suficiente para o item mais longo."""
+    cb.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+    fm = QFontMetrics(cb.font())
+    widest = max((fm.horizontalAdvance(cb.itemText(i)) for i in range(cb.count())),
+                 default=0)
+    cb.view().setMinimumWidth(widest + 44)
     return cb
 
 
@@ -112,6 +124,86 @@ class SubselectDialog(QDialog):
         self.accept()
 
 
+class ScalarSubselectDialog(QDialog):
+    """Subconsulta escalar para valores de SET/INSERT: qualquer tabela (com ou sem
+    FK), coluna de retorno, WHERE visual e correlação manual opcional. Gera
+    (SELECT FIRST 1 col FROM tabela WHERE ...)."""
+
+    def __init__(self, tables: dict[str, Table], parent=None):
+        super().__init__(parent)
+        self.tables = tables
+        self.result_sql: str | None = None
+        self.setWindowTitle("Subconsulta escalar (valor)")
+        self.resize(720, 500)
+        lay = QVBoxLayout(self)
+        top = QHBoxLayout()
+        top.addWidget(QLabel("Tabela:"))
+        self.cb_t = make_identifier_combo()
+        self.cb_t.addItems(sorted(tables))
+        top.addWidget(self.cb_t, 1)
+        top.addWidget(QLabel("Coluna retornada:"))
+        self.cb_c = make_identifier_combo()
+        top.addWidget(self.cb_c, 1)
+        lay.addLayout(top)
+        self.where = WhereBuilder()
+        lay.addWidget(self.where, 1)
+        corr = QHBoxLayout()
+        corr.addWidget(QLabel("Correlação manual (opcional):"))
+        self.ed_corr = QLineEdit()
+        self.ed_corr.setPlaceholderText("ex.: PESSOAS.PESSOAS_ID = RECEBIMENTOS.PESSOAS_ID")
+        corr.addWidget(self.ed_corr, 1)
+        lay.addLayout(corr)
+        lay.addWidget(QLabel("Prévia:"))
+        self.preview = QPlainTextEdit()
+        self.preview.setReadOnly(True)
+        self.preview.setMaximumHeight(90)
+        lay.addWidget(self.preview)
+        row = QHBoxLayout()
+        b_prev = QPushButton("Atualizar prévia")
+        b_prev.clicked.connect(self._refresh)
+        row.addWidget(b_prev)
+        row.addStretch()
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
+                              QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self._accept)
+        bb.rejected.connect(self.reject)
+        row.addWidget(bb)
+        lay.addLayout(row)
+        self.cb_t.currentTextChanged.connect(self._table_changed)
+        self._table_changed(self.cb_t.currentText())
+
+    def _table_changed(self, name):
+        t = self.tables.get(name)
+        cols = [c.name for c in t.columns] if t else []
+        self.cb_c.clear()
+        self.cb_c.addItems(cols)
+        self.where.set_context(t, self.tables)
+
+    def _build(self) -> str:
+        from ..models.query_generator import QueryGenerator
+        t, c = self.cb_t.currentText().strip(), self.cb_c.currentText().strip()
+        conds = []
+        w = QueryGenerator(self.tables).where_sql(t, self.where.conditions())
+        if w:
+            conds.append(w)
+        if self.ed_corr.text().strip():
+            conds.append(self.ed_corr.text().strip())
+        sql = f"SELECT FIRST 1 {c} FROM {t}"
+        if conds:
+            sql += " WHERE " + " AND ".join(conds)
+        return f"({sql})"
+
+    def _refresh(self):
+        self.preview.setPlainText(self._build())
+
+    def _accept(self):
+        if not self.cb_t.currentText().strip() or not self.cb_c.currentText().strip():
+            QMessageBox.information(self, "Subconsulta", "Escolha tabela e coluna.")
+            return
+        self.result_sql = self._build()
+        self.accept()
+
+
 class WhereBuilder(QWidget):
     """Linhas (conector | coluna | operador | valor | valor2 | sub) para montar o WHERE.
 
@@ -141,12 +233,10 @@ class WhereBuilder(QWidget):
         self.table = QTableWidget(0, len(self.COLS))
         self.table.setHorizontalHeaderLabels(self.COLS)
         hdr = self.table.horizontalHeader()
-        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        hdr.setSectionResizeMode(5, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setColumnWidth(1, ident_px_width(self))  # coluna nunca trunca 31 chars
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)  # tudo redimensionável
+        hdr.setStretchLastSection(False)
+        for i, w in enumerate((56, 220, 150, 170, 150, 56)):
+            self.table.setColumnWidth(i, w)
         self.table.verticalHeader().setVisible(False)
         lay.addWidget(self.table)
 
@@ -178,12 +268,14 @@ class WhereBuilder(QWidget):
         self.table.insertRow(r)
         conn = QComboBox()
         conn.addItems(["AND", "OR"])
+        _fit_cell_combo(conn)
         if r == 0:
             conn.setEnabled(False)
         col = make_identifier_combo()
         col.addItems(self._columns)
         op = QComboBox()
         op.addItems(OPERATORS)
+        _fit_cell_combo(op)
         btn = QPushButton("Sub…")
         btn.setToolTip("Subselect na tabela referenciada (habilitado quando a coluna é FK)")
         self.table.setCellWidget(r, 0, conn)
@@ -225,6 +317,7 @@ class WhereBuilder(QWidget):
                 idx = op.findText(label)
                 if idx >= 0:
                     op.removeItem(idx)
+        _fit_cell_combo(op)  # popup acompanha os rótulos atuais
 
     def _open_sub(self, btn):
         r = self._row_of(btn, 5)
@@ -284,9 +377,10 @@ class OrderByBuilder(QWidget):
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Coluna", "Direção"])
         hdr = self.table.horizontalHeader()
-        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(0, ident_px_width(self))
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        hdr.setStretchLastSection(False)
+        self.table.setColumnWidth(0, 220)
+        self.table.setColumnWidth(1, 90)
         self.table.verticalHeader().setVisible(False)
         self.table.setMaximumHeight(110)
         lay.addWidget(self.table)
@@ -302,6 +396,7 @@ class OrderByBuilder(QWidget):
         col.addItems(self._columns)
         d = QComboBox()
         d.addItems(["ASC", "DESC"])
+        _fit_cell_combo(d)
         self.table.setCellWidget(r, 0, col)
         self.table.setCellWidget(r, 1, d)
 
@@ -324,21 +419,26 @@ class ColumnValueMapper(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(QLabel(title))
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Coluna", "Tipo", "Valor"])
+        self._tables: dict[str, Table] = {}
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Coluna", "Tipo", "Valor", "Sub"])
         hdr = self.table.horizontalHeader()
-        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(0, ident_px_width(self))
+        hdr.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        hdr.setStretchLastSection(False)
+        self.table.setColumnWidth(0, 220)
+        self.table.setColumnWidth(1, 150)
+        self.table.setColumnWidth(2, 260)
+        self.table.setColumnWidth(3, 56)
         self.table.verticalHeader().setVisible(False)
         lay.addWidget(self.table)
         hint = QLabel("Dica: deixe vazio para omitir; digite NULL, CURRENT_TIMESTAMP "
-                      "ou GEN_ID(gen,1) quando aplicável. Strings são aspeadas automaticamente.")
+                      "GEN_ID(gen,1), funções/procedures como UPPER(...) ou (SELECT ...) — expressões\ne subconsultas entram brutas; strings simples são aspeadas automaticamente.")
         hint.setWordWrap(True)
         hint.setObjectName("hint")
         lay.addWidget(hint)
 
-    def load_table(self, table):
+    def load_table(self, table, tables: dict[str, Table] | None = None):
+        self._tables = tables or {}
         self.table.setRowCount(0)
         if not table:
             return
@@ -352,6 +452,21 @@ class ColumnValueMapper(QWidget):
             self.table.setItem(r, 0, name)
             self.table.setItem(r, 1, typ)
             self.table.setItem(r, 2, QTableWidgetItem(""))
+            btn = QPushButton("Sub…")
+            btn.setToolTip("Subconsulta escalar: qualquer tabela, com ou sem FK")
+            btn.setEnabled(bool(self._tables))
+            self.table.setCellWidget(r, 3, btn)
+            btn.clicked.connect(lambda _, w=btn: self._open_scalar(w))
+
+    def _open_scalar(self, btn):
+        r = next((i for i in range(self.table.rowCount())
+                  if self.table.cellWidget(i, 3) is btn), -1)
+        if r < 0 or not self._tables:
+            return
+        dlg = ScalarSubselectDialog(self._tables, self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.result_sql:
+            self.table.item(r, 2).setText(dlg.result_sql)
+            self.table.item(r, 2).setToolTip(dlg.result_sql)
 
     def values(self) -> dict[str, str]:
         out = {}

@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>SelectTab</class>
+ <widget class="QWidget" name="SelectTab">
+  <layout class="QVBoxLayout" name="layRoot">
+   <item>
+    <widget class="QSplitter" name="splitter">
+     <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+     <widget class="QWidget" name="panelEsq">
+      <property name="minimumSize"><size><width>420</width><height>0</height></size></property>
+      <layout class="QVBoxLayout" name="layEsq">
+       <item>
+        <layout class="QHBoxLayout" name="layTabela">
+         <item><widget class="QLabel" name="lblTabela"><property name="text"><string>Tabela:</string></property></widget></item>
+         <item><widget class="QComboBox" name="cbTable"><property name="editable"><bool>true</bool></property></widget></item>
+        </layout>
+       </item>
+       <item><widget class="QLabel" name="lblCols"><property name="text"><string>Colunas (nenhuma marcada = *):</string></property></widget></item>
+       <item><widget class="QListWidget" name="listCols"/></item>
+       <item><widget class="WhereBuilder" name="whereBuilder" native="true"/></item>
+       <item><widget class="OrderByBuilder" name="orderBuilder" native="true"/></item>
+       <item><widget class="LimitBar" name="limitBar" native="true"/></item>
+       <item>
+        <layout class="QHBoxLayout" name="layBotoes">
+         <item><widget class="QPushButton" name="btnGerar"><property name="text"><string>Gerar SQL ▶</string></property></widget></item>
+         <item><widget class="QPushButton" name="btnExec"><property name="text"><string>Executar SELECT</string></property></widget></item>
+         <item><spacer name="spBotoes"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint"><size><width>40</width><height>20</height></size></property></spacer></item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="panelDir">
+      <layout class="QVBoxLayout" name="layDir">
+       <item><widget class="QLabel" name="lblSql"><property name="text"><string>SQL (editável antes de executar/gerar script):</string></property></widget></item>
+       <item><widget class="QPlainTextEdit" name="txtSql"><property name="placeholderText"><string>SELECT gerado aparece aqui; edite livremente.</string></property></widget></item>
+       <item><widget class="ResultsView" name="resultsView" native="true"/></item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>WhereBuilder</class>
+   <extends>QWidget</extends>
+   <header>app.views.widgets.where_builder</header>
+   <container>0</container>
+  </customwidget>
+  <customwidget>
+   <class>OrderByBuilder</class>
+   <extends>QWidget</extends>
+   <header>app.views.widgets.order_by_builder</header>
+   <container>0</container>
+  </customwidget>
+  <customwidget>
+   <class>LimitBar</class>
+   <extends>QWidget</extends>
+   <header>app.views.widgets.limit_bar</header>
+   <container>0</container>
+  </customwidget>
+  <customwidget>
+   <class>ResultsView</class>
+   <extends>QWidget</extends>
+   <header>app.views.widgets.results_view</header>
+   <container>0</container>
+  </customwidget>
+ </customwidgets>
+
+ <resources/>
+ <connections/>
+</ui>

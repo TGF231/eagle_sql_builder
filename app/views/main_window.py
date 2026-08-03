@@ -1,399 +1,449 @@
-"""Janela principal do Eagle SQL Builder."""
+"""Janela principal: carrega main_window.ui e orquestra conexão, abas e pacotes."""
 import logging
 import os
 
-from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QGridLayout,
-                             QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-                             QListWidget, QListWidgetItem, QMainWindow,
-                             QMessageBox, QPlainTextEdit, QPushButton,
-                             QSpinBox, QSplitter, QTabWidget, QVBoxLayout,
-                             QWidget)
+from PyQt6 import uic
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import (QApplication, QFileDialog, QMainWindow,
+                             QMessageBox, QSizePolicy, QToolButton)
 
-from ..models.query_generator import DeleteSpec, InsertSpec, SelectSpec, UpdateSpec
-from .query_builder_view import (ColumnValueMapper, LimitBar, OrderByBuilder,
-                                 WhereBuilder)
-from .results_view import ResultsView
+from .tabs import AppContext, CleanupTab, DmlTab, SelectTab
+from .tabs.base import UI_DIR
+from .widgets import make_identifier_combo
 
 log = logging.getLogger(__name__)
+
+PARTICOES = [("MOD (embaralhado)", "mod"), ("Faixas (sequencial)", "range")]
 
 
 class MainWindow(QMainWindow):
     def __init__(self, cfg, conn_ctrl, query_ctrl):
         super().__init__()
-        self.cfg = cfg
-        self.conn_ctrl = conn_ctrl
-        self.query_ctrl = query_ctrl
-        self.setWindowTitle(cfg.APP_NAME)
-        self.resize(1180, 780)
-        self._build_ui()
+        self.cfg, self.conn_ctrl, self.query_ctrl = cfg, conn_ctrl, query_ctrl
+        uic.loadUi(os.path.join(UI_DIR, "main_window.ui"), self)
+        self._aliases = {}
+        self._build_tabs()
+        self._wire()
+        self._init_state()
+
+    # ------------------------------------------------------------------ setup
+    def _build_tabs(self):
+        ctx = AppContext(cfg=self.cfg, conn_ctrl=self.conn_ctrl,
+                         query_ctrl=self.query_ctrl, status=self.set_status,
+                         db_ref=self.db_ref, fb_bin=self.fb_bin,
+                         credentials=self.credentials)
+        ctx.packaging = self.packaging_options   # usado pela aba de limpezas
+        self.tab_select = SelectTab(ctx)
+        self.tab_insert = DmlTab("INSERT", ctx)
+        self.tab_update = DmlTab("UPDATE", ctx)
+        self.tab_delete = DmlTab("DELETE", ctx)
+        self.tab_cleanup = CleanupTab(ctx)
+        self.all_tabs = [self.tab_select, self.tab_insert, self.tab_update,
+                         self.tab_delete, self.tab_cleanup]
+        for t in self.all_tabs:
+            self.tabs.addTab(t, t.kind)
+
+    def _create_floating_theme_button(self):
+        """Botão de tema fora de qualquer layout: filho direto da janela, não
+        do centralwidget. Assim ele nunca herda margens de layout — é apenas
+        posicionado por coordenadas, recalculadas a cada resize."""
+        self.btnTheme = QToolButton(self)
+        self.btnTheme.setObjectName("btnTheme")
+        self.btnTheme.setCheckable(True)
+        self.btnTheme.setFixedSize(34, 34)
+        self.btnTheme.setIconSize(self.btnTheme.size() * 0.6)
+        self.btnTheme.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btnTheme.clicked.connect(self.actDark.toggle)
+        self.btnTheme.raise_()  # sempre acima do centralwidget
+        self._position_floating_button()  # resizeEvent só dispara em resize real
+
+    def _position_floating_button(self):
+        margem = 12
+        self.btnTheme.move(self.width() - self.btnTheme.width() - margem, margem)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if hasattr(self, "btnTheme"):
+            self._position_floating_button()
+
+    def _wire(self):
+        self._create_floating_theme_button()
+        self.btnBrowse.clicked.connect(self._browse_fdb)
+        self.btnConnect.clicked.connect(self._connect)
+        self.btnDdl.clicked.connect(self._reload_ddl)
+        self.btnAliasReload.clicked.connect(self.load_aliases)
+        self.edFbBin.editingFinished.connect(self.load_aliases)
+        self.addAction(self.actDark)          # habilita o atalho Ctrl+D
+        self.actDark.toggled.connect(self.apply_theme)
+        self.btnCalc.clicked.connect(self._calc_iterations)
+        self.btnPack.clicked.connect(self._package)
+        self.btnSnap.clicked.connect(self._package_snapshot)
+        self.btnRebuild.clicked.connect(self._package_rebuild)
+        self.chkLoop.toggled.connect(self.spBatch.setEnabled)
+        self.chkLoop.toggled.connect(self.spIter.setEnabled)
+        self.chkLoop.toggled.connect(self.chkBlock.setEnabled)
+        self.chkLoop.toggled.connect(self.btnCalc.setEnabled)
+        self.chkBlock.toggled.connect(self.spWorkers.setEnabled)
+        self.chkBlock.toggled.connect(self.cbPart.setEnabled)
+        self.chkBlock.toggled.connect(self.chkCkpt.setEnabled)
+        self.chkZipPwd.toggled.connect(self.edZipPwd.setEnabled)
+
+    def _init_state(self):
+        # combo de alias: popup com largura de identificador (make_identifier_combo),
+        # mas a CAIXA precisa de Expanding — fora de célula de tabela, a política
+        # Ignored do helper trava a largura e quebra a proporção com Host/.FDB
+        # (mesma armadilha do bug original do combo "sumindo"; ver ARQUITETURA.md).
+        alias_pai = self.cbAlias.parentWidget().layout()
+        novo = make_identifier_combo()
+        novo.setObjectName("cbAlias")
+        novo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        # piso em código: o Designer pode não preservar minimumWidth no .ui
+        novo.setMinimumWidth(max(170, self.cbAlias.minimumWidth()))
+        alias_pai.replaceWidget(self.cbAlias, novo)
+        self.cbAlias.deleteLater()
+        self.cbAlias = novo
+        self.cbPart.addItems([p[0] for p in PARTICOES])
+        self.edFbBin.setText(self.cfg.FB_BIN)
+        self.edPwd.setText(self.cfg.DEFAULT_PASSWORD)
+        for w in (self.spBatch, self.spIter, self.btnCalc, self.chkBlock,
+                  self.spWorkers, self.cbPart, self.chkCkpt, self.edZipPwd):
+            w.setEnabled(False)
+        self.btnPack.setObjectName("primary")
+        self.actDark.setChecked(bool(getattr(self.cfg, "DARK_THEME", False)))
+        self.apply_theme(self.actDark.isChecked())
+        self._tooltips()
         self._load_initial_ddl()
+        self.load_aliases()
 
-    # ---------------- UI ----------------
-    def _build_ui(self):
-        root = QWidget()
-        self.setCentralWidget(root)
-        lay = QVBoxLayout(root)
-        lay.addWidget(self._connection_box())
-        self.tabs = QTabWidget()
-        self.tabs.addTab(self._select_tab(), "SELECT")
-        self.tabs.addTab(self._dml_tab("INSERT"), "INSERT")
-        self.tabs.addTab(self._dml_tab("UPDATE"), "UPDATE")
-        self.tabs.addTab(self._dml_tab("DELETE"), "DELETE")
-        lay.addWidget(self.tabs, 1)
-        lay.addWidget(self._advanced_box())
-        self.status = QLabel("Pronto.")
-        self.statusBar().addWidget(self.status)
+    def _tooltips(self):
+        self.chkBlock.setToolTip(
+            "Converte DML com subselect em EXECUTE BLOCK iterando a tabela do "
+            "subselect — contorna o plano ruim do FB 2.5 para EXISTS/IN em massa.")
+        self.chkCkpt.setToolTip(
+            "Itera as chaves em ORDER BY e grava a última em EAGLE_PURGE_CTL: cada "
+            "lote retoma de onde parou, eliminando o custo quadrático do loop.")
+        self.spWorkers.setToolTip(
+            "Conexões isql simultâneas, cada uma numa partição disjunta. No FB 2.5 "
+            "um comando usa sempre 1 CPU; paralelismo real exige várias conexões.")
+        self.cbPart.setToolTip(
+            "MOD: sem preparação, carga equilibrada, I/O disperso.\n"
+            "Faixas: cortes por quantis — contíguas e equilibradas, melhor em disco "
+            "mecânico. Requer conexão ao gerar.")
+        self.chkTrig.setToolTip(
+            "Identifica a(s) tabela(s) alvo do DML e inativa SOMENTE os triggers "
+            "delas; reativação garantida inclusive nos caminhos de erro.")
+        self.chkSweep.setToolTip(
+            "Após o expurgo, força a coleta das versões mortas de uma vez. É online "
+            "e pode demorar em base grande; falha no sweep é apenas aviso.")
+        self.chkPs.setToolTip(
+            "Lógica em executar.ps1 (tee console+log, duração por lote, workers via "
+            "Start-Process). executar.bat vira launcher; executar_cmd.bat é o "
+            "fallback 100% cmd.")
+        self.cbAlias.setToolTip(
+            "Alias do aliases.conf do Firebird local. Tem prioridade sobre o campo "
+            "Arquivo .FDB. Para servidor remoto, preencha o Host e digite o alias.")
 
-    def _connection_box(self) -> QGroupBox:
-        g = QGroupBox("Conexão Firebird 2.5")
-        grid = QGridLayout(g)
-        self.ed_fdb = QLineEdit()
-        self.ed_fdb.setPlaceholderText(r"C:\dados\EAGLE.FDB")
-        b_browse = QPushButton("…")
-        b_browse.setMaximumWidth(32)
-        b_browse.clicked.connect(self._browse_fdb)
-        self.ed_user = QLineEdit(self.cfg.DEFAULT_USER)
-        self.ed_pwd = QLineEdit(self.cfg.DEFAULT_PASSWORD)
-        self.ed_pwd.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ed_host = QLineEdit()
-        self.ed_host.setPlaceholderText("vazio = local")
-        b_conn = QPushButton("Conectar")
-        b_conn.clicked.connect(self._connect)
-        b_ddl = QPushButton("Recarregar DDL (arquivo)")
-        b_ddl.clicked.connect(self._reload_ddl)
-        self.lbl_meta = QLabel("Metadados: —")
-        grid.addWidget(QLabel("Arquivo .FDB:"), 0, 0)
-        grid.addWidget(self.ed_fdb, 0, 1)
-        grid.addWidget(b_browse, 0, 2)
-        grid.addWidget(QLabel("Host:"), 0, 3)
-        grid.addWidget(self.ed_host, 0, 4)
-        grid.addWidget(QLabel("Usuário:"), 1, 0)
-        grid.addWidget(self.ed_user, 1, 1)
-        grid.addWidget(QLabel("Senha:"), 1, 3)
-        grid.addWidget(self.ed_pwd, 1, 4)
-        row = QHBoxLayout()
-        row.addWidget(b_conn)
-        row.addWidget(b_ddl)
-        row.addWidget(self.lbl_meta)
-        row.addStretch()
-        grid.addLayout(row, 2, 0, 1, 5)
-        return g
+    # -------------------------------------------------------------- utilidades
+    def set_status(self, msg: str, error: bool = False):
+        self.statusbar.showMessage(msg)
+        self.statusbar.setStyleSheet("color:#c0392b;" if error else "")
+        (log.error if error else log.info)(msg)
 
-    def _table_combo(self) -> QComboBox:
-        from .query_builder_view import make_identifier_combo
-        return make_identifier_combo()
+    def db_ref(self) -> str:
+        """DSN para os scripts: alias > caminho, prefixado pelo host quando houver."""
+        db = self.cbAlias.currentText().strip() or self.edFdb.text().strip()
+        host = self.edHost.text().strip()
+        return f"{host}:{db}" if host and db else db
 
-    def _select_tab(self) -> QWidget:
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        split = QSplitter(Qt.Orientation.Horizontal)
+    def fb_bin(self):
+        return self.edFbBin.text().strip() or None
 
-        left = QWidget()
-        ll = QVBoxLayout(left)
-        top = QHBoxLayout()
-        top.addWidget(QLabel("Tabela:"))
-        self.sel_table = self._table_combo()
-        self.sel_table.currentTextChanged.connect(self._select_table_changed)
-        top.addWidget(self.sel_table, 1)
-        ll.addLayout(top)
-        ll.addWidget(QLabel("Colunas (nenhuma marcada = *):"))
-        self.sel_cols = QListWidget()
-        self.sel_cols.setSelectionMode(QListWidget.SelectionMode.NoSelection)
-        ll.addWidget(self.sel_cols, 1)
-        self.sel_where = WhereBuilder()
-        ll.addWidget(self.sel_where, 1)
-        self.sel_order = OrderByBuilder()
-        ll.addWidget(self.sel_order)
-        self.sel_limit = LimitBar()
-        ll.addWidget(self.sel_limit)
-        btns = QHBoxLayout()
-        b_prev = QPushButton("Gerar SQL ▶")
-        b_prev.clicked.connect(lambda: self._preview("SELECT"))
-        b_run = QPushButton("Executar SELECT")
-        b_run.clicked.connect(self._run_select)
-        btns.addWidget(b_prev)
-        btns.addWidget(b_run)
-        btns.addStretch()
-        ll.addLayout(btns)
+    def credentials(self):
+        return self.edUser.text().strip(), self.edPwd.text()
 
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.addWidget(QLabel("SQL (editável antes de executar/gerar script):"))
-        self.sel_sql = QPlainTextEdit()
-        self.sel_sql.setPlaceholderText("SELECT gerado aparece aqui; edite livremente.")
-        rl.addWidget(self.sel_sql, 1)
-        self.results = ResultsView(self.query_ctrl)
-        rl.addWidget(self.results, 2)
+    def apply_theme(self, dark: bool):
+        """Aplica o QSS e atualiza o botão. O ícone mostra o destino da ação:
+        lua = 'ir para o escuro', sol = 'voltar ao claro'."""
+        qss = os.path.join(self.cfg.STATIC_DIR, "dark.qss" if dark else "style.qss")
+        try:
+            with open(qss, encoding="utf-8") as f:
+                QApplication.instance().setStyleSheet(f.read())
+        except OSError as e:
+            log.warning("Tema não aplicado: %s", e)
+        self._update_theme_button(dark)
 
-        split.addWidget(left)
-        split.addWidget(right)
-        split.setSizes([480, 700])
-        lay.addWidget(split)
-        return w
+    def _update_theme_button(self, dark: bool):
+        nome = "sun" if dark else "moon"
+        caminho = os.path.join(self.cfg.STATIC_DIR, "icons", f"{nome}.svg")
+        icone = QIcon(caminho)
+        if icone.isNull():                    # sem o arquivo, cai para o símbolo
+            self.btnTheme.setText("☀" if dark else "☾")
+            log.warning("Ícone não encontrado: %s", caminho)
+        else:
+            self.btnTheme.setIcon(icone)
+            self.btnTheme.setText("")
+        self.btnTheme.setChecked(dark)        # mantém o botão em sincronia
+        self.btnTheme.setToolTip(
+            ("Voltar ao tema claro (Ctrl+D)" if dark
+             else "Usar tema escuro (Ctrl+D)"))
 
-    def _dml_tab(self, kind: str) -> QWidget:
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        left = QWidget()
-        ll = QVBoxLayout(left)
-        top = QHBoxLayout()
-        top.addWidget(QLabel("Tabela:"))
-        combo = self._table_combo()
-        top.addWidget(combo, 1)
-        ll.addLayout(top)
+    def current_tab(self):
+        return self.tabs.currentWidget()
 
-        mapper = None
-        where = None
-        if kind == "INSERT":
-            mapper = ColumnValueMapper("Colunas → Valores (INSERT). Campos com * são NOT NULL sem default:")
-            ll.addWidget(mapper, 1)
-        elif kind == "UPDATE":
-            mapper = ColumnValueMapper("SET: colunas → novos valores (preencha só as que mudam):")
-            ll.addWidget(mapper, 1)
-            where = WhereBuilder()
-            ll.addWidget(where, 1)
-        else:  # DELETE
-            where = WhereBuilder()
-            ll.addWidget(where, 1)
-
-        b_prev = QPushButton("Gerar SQL ▶")
-        b_prev.clicked.connect(lambda: self._preview(kind))
-        row = QHBoxLayout()
-        row.addWidget(b_prev)
-        row.addStretch()
-        ll.addLayout(row)
-
-        right = QWidget()
-        rl = QVBoxLayout(right)
-        rl.addWidget(QLabel("SQL (editável antes de gerar o script):"))
-        sql_edit = QPlainTextEdit()
-        rl.addWidget(sql_edit, 1)
-        warn = QLabel("⚠ DML: use Backup automático e Loop de Commit (abaixo) em cargas grandes.")
-        warn.setObjectName("warn")
-        rl.addWidget(warn)
-
-        split.addWidget(left)
-        split.addWidget(right)
-        split.setSizes([520, 640])
-        lay.addWidget(split)
-
-        combo.currentTextChanged.connect(lambda name, k=kind: self._dml_table_changed(k, name))
-        setattr(self, f"w_{kind.lower()}", {"combo": combo, "mapper": mapper,
-                                            "where": where, "sql": sql_edit})
-        return w
-
-    def _advanced_box(self) -> QGroupBox:
-        g = QGroupBox("Parâmetros avançados e geração do pacote")
-        grid = QGridLayout(g)
-        self.chk_loop = QCheckBox("Loop de Commit (UPDATE/DELETE)")
-        self.sp_batch = QSpinBox()
-        self.sp_batch.setRange(1, 1_000_000)
-        self.sp_batch.setValue(1000)
-        self.sp_batch.setEnabled(False)
-        self.sp_iter = QSpinBox()
-        self.sp_iter.setRange(1, 100_000)
-        self.sp_iter.setValue(50)
-        self.sp_iter.setEnabled(False)
-        self.chk_loop.toggled.connect(self.sp_batch.setEnabled)
-        self.chk_loop.toggled.connect(self.sp_iter.setEnabled)
-        self.chk_backup = QCheckBox("Backup automático (gbak) antes de DML")
-        self.chk_backup.setChecked(True)
-        self.chk_zip_pwd = QCheckBox("Compactar com senha")
-        self.ed_zip_pwd = QLineEdit()
-        self.ed_zip_pwd.setEchoMode(QLineEdit.EchoMode.Password)
-        self.ed_zip_pwd.setEnabled(False)
-        self.chk_zip_pwd.toggled.connect(self.ed_zip_pwd.setEnabled)
-        self.chk_sh = QCheckBox("Gerar também executar.sh (Linux)")
-        self.chk_attach = QCheckBox("Incluir último export (xlsx/csv) no zip")
-        b_pack = QPushButton("📦 Gerar Pacote .ZIP")
-        b_pack.setObjectName("primary")
-        b_pack.clicked.connect(self._package)
-
-        grid.addWidget(self.chk_loop, 0, 0)
-        grid.addWidget(QLabel("Rows/lote:"), 0, 1)
-        grid.addWidget(self.sp_batch, 0, 2)
-        grid.addWidget(QLabel("Iterações:"), 0, 3)
-        grid.addWidget(self.sp_iter, 0, 4)
-        grid.addWidget(self.chk_backup, 1, 0)
-        grid.addWidget(self.chk_zip_pwd, 1, 1)
-        grid.addWidget(self.ed_zip_pwd, 1, 2)
-        grid.addWidget(self.chk_sh, 1, 3)
-        grid.addWidget(self.chk_attach, 1, 4)
-        grid.addWidget(b_pack, 0, 5, 2, 1)
-        return g
-
-    # ---------------- dados/metadados ----------------
+    # ------------------------------------------------------------- metadados
     def _load_initial_ddl(self):
         try:
             n = self.conn_ctrl.load_ddl_file()
-            self._refresh_tables()
-            self._set_status(f"DDL carregado: {n} tabelas ({self.conn_ctrl.source}).")
+            self.refresh_tables()
+            self.set_status(f"DDL carregado: {n} tabelas ({self.conn_ctrl.source}).")
         except Exception as e:
-            log.exception("Falha ao carregar DDL inicial")
-            self._set_status(f"DDL não carregado: {e}", error=True)
+            log.exception("DDL inicial")
+            self.set_status(f"DDL não carregado: {e}", error=True)
 
-    def _refresh_tables(self):
-        names = sorted(self.conn_ctrl.tables)
-        for cb in (self.sel_table, self.w_insert["combo"],
-                   self.w_update["combo"], self.w_delete["combo"]):
-            cur = cb.currentText()
-            cb.blockSignals(True)
-            cb.clear()
-            cb.addItems(names)
-            if cur in names:
-                cb.setCurrentText(cur)
-            cb.blockSignals(False)
-        self.lbl_meta.setText(f"Metadados: {len(names)} tabelas ({self.conn_ctrl.source})")
-        if names:
-            self._select_table_changed(self.sel_table.currentText())
-            for k in ("INSERT", "UPDATE", "DELETE"):
-                self._dml_table_changed(k, getattr(self, f"w_{k.lower()}")["combo"].currentText())
+    def refresh_tables(self):
+        for t in self.all_tabs:
+            t.refresh_tables()
+        self.lblMeta.setText(f"Metadados: {len(self.conn_ctrl.tables)} tabelas "
+                             f"({self.conn_ctrl.source})")
 
-    def _select_table_changed(self, name: str):
-        t = self.conn_ctrl.tables.get(name)
-        self.sel_cols.clear()
-        cols = [c.name for c in t.columns] if t else []
-        for c in cols:
-            it = QListWidgetItem(c)
-            it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            it.setCheckState(Qt.CheckState.Unchecked)
-            self.sel_cols.addItem(it)
-        self.sel_where.set_context(t, self.conn_ctrl.tables)
-        self.sel_order.set_columns(cols)
+    def load_aliases(self):
+        from ..models.fb_aliases import read_aliases
+        cur = self.cbAlias.currentText()
+        self._aliases = read_aliases(self.fb_bin() or self.cfg.FB_BIN)
+        self.cbAlias.blockSignals(True)
+        self.cbAlias.clear()
+        self.cbAlias.addItem("")
+        for nome, caminho in sorted(self._aliases.items()):
+            self.cbAlias.addItem(nome)
+            self.cbAlias.setItemData(self.cbAlias.count() - 1, caminho, 3)
+        if cur:
+            self.cbAlias.setCurrentText(cur)
+        self.cbAlias.blockSignals(False)
+        if self._aliases:
+            self.set_status(f"{len(self._aliases)} alias(es) do aliases.conf.")
 
-    def _dml_table_changed(self, kind: str, name: str):
-        w = getattr(self, f"w_{kind.lower()}")
-        t = self.conn_ctrl.tables.get(name)
-        if w["mapper"]:
-            w["mapper"].load_table(t)
-        if w["where"]:
-            w["where"].set_context(t, self.conn_ctrl.tables)
-
-    # ---------------- ações ----------------
     def _browse_fdb(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Selecionar banco Firebird", "",
-                                              "Firebird (*.fdb *.FDB);;Todos (*)")
-        if path:
-            self.ed_fdb.setText(path)
+        p, _ = QFileDialog.getOpenFileName(self, "Selecionar banco Firebird", "",
+                                           "Firebird (*.fdb *.FDB);;Todos (*)")
+        if p:
+            self.edFdb.setText(p)
 
     def _connect(self):
         try:
-            n = self.conn_ctrl.connect(self.ed_fdb.text().strip(),
-                                       self.ed_user.text().strip(),
-                                       self.ed_pwd.text(),
-                                       self.ed_host.text().strip() or None)
-            self._refresh_tables()
-            self._set_status(f"Conectado. {n} tabelas mapeadas do banco.")
+            n = self.conn_ctrl.connect(self.edFdb.text().strip(),
+                                       self.edUser.text().strip(), self.edPwd.text(),
+                                       self.edHost.text().strip() or None,
+                                       self.cbAlias.currentText().strip() or None)
+            self.refresh_tables()
+            self.set_status(f"Conectado. {n} tabelas mapeadas do banco.")
         except Exception as e:
-            log.exception("Falha na conexão")
+            log.exception("Conexão")
             QMessageBox.critical(self, "Conexão", f"Falha ao conectar:\n{e}")
-            self._set_status("Falha na conexão.", error=True)
+            self.set_status("Falha na conexão.", error=True)
 
     def _reload_ddl(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Arquivo DDL", "",
-                                              "DDL/SQL (*.txt *.sql);;Todos (*)")
+        p, _ = QFileDialog.getOpenFileName(self, "Arquivo DDL", "",
+                                           "DDL/SQL (*.txt *.sql);;Todos (*)")
         try:
-            n = self.conn_ctrl.load_ddl_file(path or None)
-            self._refresh_tables()
-            self._set_status(f"DDL recarregado: {n} tabelas.")
+            n = self.conn_ctrl.load_ddl_file(p or None)
+            self.refresh_tables()
+            self.set_status(f"DDL recarregado: {n} tabelas.")
         except Exception as e:
             QMessageBox.critical(self, "DDL", str(e))
 
-    def _current_kind(self) -> str:
-        return ["SELECT", "INSERT", "UPDATE", "DELETE"][self.tabs.currentIndex()]
+    # ------------------------------------------------------- pacotes / opções
+    def packaging_options(self) -> dict:
+        pwd = self.edZipPwd.text() if self.chkZipPwd.isChecked() else None
+        if self.chkZipPwd.isChecked() and not pwd:
+            raise ValueError("Informe a senha do zip ou desmarque a opção.")
+        return {"zip_password": pwd, "make_sh": self.chkSh.isChecked(),
+                "do_backup": self.chkBackup.isChecked(),
+                "do_sweep": self.chkSweep.isChecked(),
+                "use_powershell": self.chkPs.isChecked(),
+                "triggers": self.chkTrig.isChecked()}
 
-    def _sql_editor(self, kind: str) -> QPlainTextEdit:
-        return self.sel_sql if kind == "SELECT" else getattr(self, f"w_{kind.lower()}")["sql"]
+    def _triggers_arg(self, dml_sql: str):
+        if not self.chkTrig.isChecked():
+            return None
+        trigs, alvos = self.query_ctrl.triggers_for(dml_sql)
+        if not alvos:
+            QMessageBox.warning(self, "Triggers",
+                                "Não foi possível identificar a tabela alvo do DML; "
+                                "nenhum trigger será inativado.")
+            return None
+        if not trigs:
+            self.set_status(f"Tabela(s) {', '.join(alvos)} sem triggers — "
+                            "nada a inativar.")
+            return None
+        self.set_status(f"Triggers a inativar ({', '.join(alvos)}): "
+                        f"{len(trigs)} — {', '.join(trigs)}")
+        return trigs
 
-    def _build_spec(self, kind: str):
-        if kind == "SELECT":
-            cols = [self.sel_cols.item(i).text() for i in range(self.sel_cols.count())
-                    if self.sel_cols.item(i).checkState() == Qt.CheckState.Checked]
-            first, skip = self.sel_limit.get()
-            return SelectSpec(table=self.sel_table.currentText(), columns=cols,
-                              where=self.sel_where.conditions(),
-                              order_by=self.sel_order.items(), first=first, skip=skip)
-        w = getattr(self, f"w_{kind.lower()}")
-        table = w["combo"].currentText()
-        if kind == "INSERT":
-            return InsertSpec(table=table, values=w["mapper"].values())
-        if kind == "UPDATE":
-            return UpdateSpec(table=table, set_values=w["mapper"].values(),
-                              where=w["where"].conditions())
-        return DeleteSpec(table=table, where=w["where"].conditions())
-
-    def _preview(self, kind: str):
-        try:
-            spec = self._build_spec(kind)
-            if not spec.table:
-                raise ValueError("Selecione uma tabela.")
-            if kind in ("UPDATE", "DELETE") and not spec.where:
-                if QMessageBox.warning(
-                        self, "Sem WHERE",
-                        f"{kind} sem WHERE afeta TODAS as linhas de {spec.table}. Continuar?",
-                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                        QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
-                    return
-            self._sql_editor(kind).setPlainText(self.query_ctrl.build_sql(kind, spec))
-            self._set_status(f"SQL {kind} gerado — edite livremente antes de executar/gerar.")
-        except Exception as e:
-            log.exception("Preview falhou")
-            QMessageBox.critical(self, f"Gerar {kind}", str(e))
-
-    def _run_select(self):
-        sql = self.sel_sql.toPlainText().strip()
+    def _calc_iterations(self):
+        tab = self.current_tab()
+        if tab.kind not in ("UPDATE", "DELETE"):
+            QMessageBox.information(self, "Calcular iterações",
+                                    "Abra a aba UPDATE ou DELETE.")
+            return
+        sql = tab.current_sql() or (tab.preview() or tab.current_sql())
         if not sql:
-            self._preview("SELECT")
-            sql = self.sel_sql.toPlainText().strip()
-            if not sql:
-                return
-        try:
-            self.results.run_query(sql)
-            self._set_status(f"SELECT executado (página {self.results.page}, "
-                             f"{self.results.page_size} linhas/página).")
-        except Exception as e:
-            log.exception("SELECT falhou")
-            QMessageBox.critical(self, "Executar SELECT", str(e))
-
-    def _package(self):
-        kind = self._current_kind()
-        sql = self._sql_editor(kind).toPlainText().strip()
-        if not sql:
-            QMessageBox.information(self, "Pacote", "Gere/edite o SQL na aba atual primeiro.")
             return
         try:
-            if self.chk_loop.isChecked() and kind in ("UPDATE", "DELETE"):
-                sql = self.query_ctrl.apply_commit_loop(kind, sql,
-                                                        self.sp_batch.value(),
-                                                        self.sp_iter.value())
-            zip_pwd = self.ed_zip_pwd.text() if self.chk_zip_pwd.isChecked() else None
-            if self.chk_zip_pwd.isChecked() and not zip_pwd:
-                raise ValueError("Informe a senha do zip ou desmarque a opção.")
-            extra = ([self.results.last_export]
-                     if self.chk_attach.isChecked() and self.results.last_export else None)
-            zip_path = self.query_ctrl.package(
-                sql, kind,
-                fdb_path=self.ed_fdb.text().strip(),
-                user=self.ed_user.text().strip(),
-                password=self.ed_pwd.text(),
-                do_backup=self.chk_backup.isChecked(),
-                zip_password=zip_pwd,
-                make_sh=self.chk_sh.isChecked(),
-                select_output="resultado_select.txt" if kind == "SELECT" else None,
-                extra_files=extra)
-            self._set_status(f"Pacote gerado: {zip_path}")
-            QMessageBox.information(self, "Pacote gerado",
-                                    f"ZIP criado com script.sql + executar.bat:\n{zip_path}")
+            total, iters = self.query_ctrl.estimate_iterations(
+                tab.kind, sql, self.spBatch.value())
+            self.spIter.setValue(min(iters, self.spIter.maximum()))
+            self.set_status(f"Calculadora: {total:n} registro(s) no WHERE ÷ "
+                            f"{self.spBatch.value():n}/lote = {iters} iteração(ões) "
+                            "(com margem; a sonda encerra antes se sobrar).")
         except Exception as e:
-            log.exception("Empacotamento falhou")
+            log.exception("Calculadora")
+            QMessageBox.critical(self, "Calcular iterações", str(e))
+
+    def _package(self):
+        tab = self.current_tab()
+        kind = tab.kind
+        if kind == "LIMPEZAS":
+            tab.package()
+            return
+        sql = tab.current_sql()
+        if not sql:
+            QMessageBox.information(self, "Pacote", "Gere/edite o SQL primeiro.")
+            return
+        try:
+            o = self.packaging_options()
+            dml_original = sql
+            loop_iters = probe = None
+            loop_mode = ""
+            if self.chkLoop.isChecked() and kind in ("UPDATE", "DELETE"):
+                sql, probe, loop_mode = self.query_ctrl.prepare_commit_loop(
+                    kind, sql, self.spBatch.value(), self.chkBlock.isChecked(),
+                    self.chkBlock.isChecked() and self.chkCkpt.isChecked())
+                loop_iters = self.spIter.value()
+                tab.set_sql(sql)
+                if self.chkBlock.isChecked() and loop_mode != "block":
+                    QMessageBox.information(
+                        self, "EXECUTE BLOCK",
+                        "O SQL atual não tem a forma 'DML ... WHERE col IN/EXISTS "
+                        "(subselect simples)'; gerado com a estratégia ROWS.")
+            user, pwd = self.credentials()
+            trigs = self._triggers_arg(dml_original)
+            nw = self.spWorkers.value()
+            if (nw > 1 and loop_iters and self.chkBlock.isChecked()
+                    and kind in ("UPDATE", "DELETE")):
+                modo = PARTICOES[self.cbPart.currentIndex()][1]
+                ws = self.query_ctrl.prepare_parallel(
+                    kind, dml_original, self.spBatch.value(), nw, modo,
+                    self.chkCkpt.isChecked())
+                if not ws:
+                    raise ValueError(
+                        "Paralelismo indisponível: o SQL precisa da forma "
+                        "'DML ... WHERE col IN/EXISTS (subselect)' com chave inteira.")
+                zp = self.query_ctrl.package_parallel(
+                    ws, self.db_ref(), user, pwd, o["do_backup"], o["zip_password"],
+                    self.fb_bin(), loop_iters, self.chkCkpt.isChecked(),
+                    o["use_powershell"], trigs, o["do_sweep"])
+                self.set_status(f"Pacote PARALELO ({nw} workers): {zp}")
+                QMessageBox.information(
+                    self, "Pacote paralelo",
+                    f"{nw} workers com partições {modo}.\n{zp}")
+                return
+            extra = ([self.tab_select.resultsView.last_export]
+                     if self.chkAttach.isChecked()
+                     and self.tab_select.resultsView.last_export else None)
+            zp = self.query_ctrl.package(
+                sql, kind, fdb_path=self.db_ref(), user=user, password=pwd,
+                do_backup=o["do_backup"], zip_password=o["zip_password"],
+                make_sh=o["make_sh"],
+                select_output="resultado_select.txt" if kind == "SELECT" else None,
+                extra_files=extra, loop_iterations=loop_iters, probe_sql=probe,
+                fb_bin=self.fb_bin(),
+                with_checkpoint=(loop_mode == "block" and self.chkCkpt.isChecked()),
+                use_powershell=o["use_powershell"], triggers=trigs,
+                do_sweep=o["do_sweep"])
+            msg = f"Pacote gerado: {zp}"
+            if loop_iters:
+                estr = "EXECUTE BLOCK" if loop_mode == "block" else "ROWS"
+                msg += (f" — loop no executável ({estr}): até {loop_iters}x, "
+                        + ("com parada automática (sonda)." if probe
+                           else "sem sonda (WHERE não derivável)."))
+            self.set_status(msg)
+            QMessageBox.information(self, "Pacote gerado", f"{zp}")
+        except Exception as e:
+            log.exception("Empacotamento")
             QMessageBox.critical(self, "Gerar pacote", str(e))
 
-    def _set_status(self, msg: str, error: bool = False):
-        self.status.setText(msg)
-        self.status.setStyleSheet("color:#c0392b;" if error else "")
-        (log.error if error else log.info)(msg)
+    def _package_snapshot(self):
+        tab = self.current_tab()
+        if tab.kind not in ("UPDATE", "DELETE"):
+            QMessageBox.information(self, "Snapshot", "Abra a aba UPDATE ou DELETE.")
+            return
+        sql = tab.current_sql()
+        if not sql:
+            QMessageBox.information(self, "Snapshot", "Gere o SQL primeiro.")
+            return
+        try:
+            o = self.packaging_options()
+            script, total = self.query_ctrl.prepare_snapshot(
+                tab.kind, sql, self.spBatch.value())
+            user, pwd = self.credentials()
+            zp = self.query_ctrl.package(
+                script, tab.kind, fdb_path=self.db_ref(), user=user, password=pwd,
+                do_backup=o["do_backup"], zip_password=o["zip_password"],
+                make_sh=o["make_sh"], fb_bin=self.fb_bin(),
+                use_powershell=o["use_powershell"],
+                triggers=self._triggers_arg(sql), do_sweep=o["do_sweep"])
+            self.set_status(f"Snapshot: {total} chave(s) materializadas. {zp}")
+            QMessageBox.information(
+                self, "Pacote Snapshot",
+                f"{total} chave(s) viraram DML literais.\n{zp}")
+        except Exception as e:
+            log.exception("Snapshot")
+            QMessageBox.critical(self, "Snapshot", str(e))
+
+    def _package_rebuild(self):
+        tab = self.current_tab()
+        if tab.kind != "DELETE":
+            QMessageBox.information(self, "Reconstruir",
+                                    "Disponível na aba DELETE.")
+            return
+        sql = tab.current_sql()
+        if not sql:
+            QMessageBox.information(self, "Reconstruir", "Gere o SQL primeiro.")
+            return
+        try:
+            o = self.packaging_options()
+            phases, an, keep = self.query_ctrl.rebuild_preview(sql)
+            msg = [f"Tabela: {an['table']}  |  PK: {', '.join(an['pk'])}",
+                   f"Retenção: {keep[:300]}", ""]
+            if an["cascade"]:
+                msg.append("⚠ FKs filhas com ON DELETE CASCADE — o plano remove a FK "
+                           "antes e apaga só os órfãos:")
+                msg += [f"   • {n} ({fk.name})" for n, fk in an["cascade"]]
+            if an["blocking"]:
+                msg.append("⚠ FKs filhas sem CASCADE — o plano protege os pais "
+                           "referenciados e recria a FK:")
+                msg += [f"   • {n} ({fk.name})" for n, fk in an["blocking"]]
+            if not self.conn_ctrl.connected:
+                msg.append("⚠ SEM CONEXÃO: colunas vêm do DDL; colunas novas do banco "
+                           "NÃO seriam preservadas.")
+            msg += ["", f"Fases: {', '.join(p['name'] for p in phases)}",
+                    f"Retenção em {an['keep_table']}", "", "Gerar o pacote?"]
+            if QMessageBox.warning(
+                    self, "Reconstrução — análise de risco", "\n".join(msg),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            user, pwd = self.credentials()
+            zp = self.query_ctrl.package_rebuild(
+                phases, self.db_ref(), user, pwd, o["zip_password"], self.fb_bin(),
+                self._triggers_arg(sql), o["do_sweep"])
+            self.set_status(f"Pacote de reconstrução: {zp}")
+            QMessageBox.information(self, "Reconstrução",
+                                    f"{len(phases)} fases com verificações.\n{zp}")
+        except Exception as e:
+            log.exception("Reconstrução")
+            QMessageBox.critical(self, "Reconstruir", str(e))
 
     def closeEvent(self, ev):
         self.conn_ctrl.disconnect()

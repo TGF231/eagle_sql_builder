@@ -1,0 +1,25 @@
+QMainWindow, QWidget { background: #1e1f22; color: #d6d8dc; font-size: 12px; }
+QGroupBox { font-weight: bold; border: 1px solid #3a3d42; border-radius: 6px; margin-top: 10px; padding-top: 14px; }
+QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #e8eaee; }
+QLineEdit, QPlainTextEdit, QSpinBox, QComboBox { background: #2b2d31; color: #e8eaee; border: 1px solid #45484e; border-radius: 4px; padding: 3px; selection-background-color: #2d6cdf; }
+QComboBox QAbstractItemView { background: #2b2d31; color: #e8eaee; selection-background-color: #2d6cdf; }
+QPushButton { padding: 5px 12px; border: 1px solid #55585e; border-radius: 4px; background: #34363b; color: #e8eaee; }
+QPushButton:hover { background: #3f434a; }
+QPushButton:disabled { color: #6e7178; background: #2b2d31; }
+QPushButton#primary { background: #2d6cdf; color: white; font-weight: bold; border-color: #1f4fa8; }
+QPushButton#primary:hover { background: #1f5bc4; }
+QPlainTextEdit { font-family: Consolas, 'Courier New', monospace; }
+QTableWidget, QTableView { background: #232428; alternate-background-color: #2a2b30; gridline-color: #3a3d42; color: #e8eaee; }
+QHeaderView::section { background: #2b2d31; color: #d6d8dc; border: 1px solid #3a3d42; padding: 4px; }
+QTabWidget::pane { border: 1px solid #3a3d42; }
+QTabBar::tab { background: #2b2d31; color: #c9ccd1; padding: 6px 14px; border: 1px solid #3a3d42; border-bottom: none; }
+QTabBar::tab:selected { background: #1e1f22; color: #ffffff; }
+QCheckBox, QLabel { color: #d6d8dc; }
+QLabel#warn { color: #ff9d66; } QLabel#hint { color: #8b8f96; font-size: 11px; }
+QStatusBar { background: #232428; }
+QMenuBar { background: #232428; color: #d6d8dc; } QMenuBar::item:selected { background: #2d6cdf; }
+QMenu { background: #2b2d31; color: #e8eaee; } QMenu::item:selected { background: #2d6cdf; }
+
+QToolButton#btnTheme { border: 1px solid #45484e; border-radius: 17px; padding: 4px; background: rgba(43,45,49,0.92); font-size: 16px; }
+QToolButton#btnTheme:hover { background: #34363b; }
+QToolButton#btnTheme:checked { background: #3f434a; }

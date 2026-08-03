@@ -2,3 +2,5 @@ PyQt6>=6.6
 fdb>=2.0.2
 openpyxl>=3.1
 pyminizip>=0.2.6
+
+# Para editar a interface no Qt Designer: pip install -r dev-requirements.txt

@@ -33,6 +33,8 @@ python run.py
 (`~/eagle_scripts`, onde também fica `eagle_builder.log`). `EAGLE_ENV=dev` ativa log DEBUG.
 
 ## Estrutura (MVC)
+
+Detalhes e guia do Qt Designer: **ARQUITETURA.md**
 ```
 app/models       firebird_connection.py (fdb + RDB$), ddl_parser.py, query_generator.py, script_packager.py
 app/views        main_window.py, query_builder_view.py, results_view.py
@@ -46,3 +48,22 @@ abre o construtor de WHERE **da tabela referenciada** (recursivo: FKs dela tamb�
 subselects) e gera, por exemplo:
 `DELETE FROM RECEBIMENTOS WHERE ARECEBER_ID IN (SELECT ARECEBER_ID FROM ARECEBER WHERE ARECEBER_SALDO = 0)`.
 `EXISTS/NOT EXISTS` geram subconsulta correlacionada (`SELECT 1 ... WHERE ref.col = pai.col`).
+
+## executar.bat
+O `.bat` valida a existência do `isql.exe` antes de rodar, registra gbak em `execucao.log`
+(gerado ao lado do script) e termina com `pause` em todos os caminhos (sucesso e erro) —
+o console não fecha sozinho no duplo clique.
+
+### Loop de commit otimizado
+O `script.sql` contém **uma única instância** do DML (`ROWS <lote>; COMMIT;`). O loop fica no
+`executar.bat` (`for /L`) / `executar.sh` (`while`), que roda o script até N vezes. A cada lote,
+uma sonda (`probe.sql`: `SELECT FIRST 1 1` com o mesmo WHERE) verifica se ainda há linhas e
+**encerra o loop antecipadamente** quando o trabalho acaba — as N iterações viram apenas um teto
+de segurança. O backup gbak roda uma única vez, antes do loop.
+
+### Layout do construtor
+Todas as colunas das grades (WHERE, ORDER BY, mapeador) são redimensionáveis (modo
+Interactive). Os combos dentro das células têm política de tamanho flexível — nunca
+sobrepõem colunas vizinhas ao redimensionar; apenas a **lista suspensa** (popup) tem
+largura mínima garantida: 31 caracteres (identificador FB) nos combos de coluna/tabela
+e o rótulo mais longo nos combos de operador.

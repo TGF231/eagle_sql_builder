@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>DmlTab</class>
+ <widget class="QWidget" name="DmlTab">
+  <layout class="QVBoxLayout" name="layRoot">
+   <item>
+    <widget class="QSplitter" name="splitter">
+     <property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property>
+     <widget class="QWidget" name="panelEsq">
+      <layout class="QVBoxLayout" name="layEsq">
+       <item>
+        <layout class="QHBoxLayout" name="layTabela">
+         <item><widget class="QLabel" name="lblTabela"><property name="text"><string>Tabela:</string></property></widget></item>
+         <item><widget class="QComboBox" name="cbTable"><property name="editable"><bool>true</bool></property></widget></item>
+        </layout>
+       </item>
+       <item><widget class="ColumnValueMapper" name="mapper" native="true"/></item>
+       <item><widget class="WhereBuilder" name="whereBuilder" native="true"/></item>
+       <item>
+        <layout class="QHBoxLayout" name="layBotoes">
+         <item><widget class="QPushButton" name="btnGerar"><property name="text"><string>Gerar SQL ▶</string></property></widget></item>
+         <item><spacer name="spBotoes"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint"><size><width>40</width><height>20</height></size></property></spacer></item>
+        </layout>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="panelDir">
+      <layout class="QVBoxLayout" name="layDir">
+       <item><widget class="QLabel" name="lblSql"><property name="text"><string>SQL (editável antes de gerar o script):</string></property></widget></item>
+       <item><widget class="QPlainTextEdit" name="txtSql"/></item>
+       <item><widget class="QLabel" name="lblWarn"><property name="wordWrap"><bool>true</bool></property><property name="text"><string>⚠ DML: use Backup automático e Loop de Commit em cargas grandes.</string></property></widget></item>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>WhereBuilder</class>
+   <extends>QWidget</extends>
+   <header>app.views.widgets.where_builder</header>
+   <container>0</container>
+  </customwidget>
+  <customwidget>
+   <class>ColumnValueMapper</class>
+   <extends>QWidget</extends>
+   <header>app.views.widgets.column_value_mapper</header>
+   <container>0</container>
+  </customwidget>
+ </customwidgets>
+
+ <resources/>
+ <connections/>
+</ui>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>CleanupTab</class>
+ <widget class="QWidget" name="CleanupTab">
+  <layout class="QVBoxLayout" name="layRoot">
+   <item>
+    <widget class="QGroupBox" name="grpFluxo">
+     <property name="title"><string>Fluxo de limpeza financeira</string></property>
+     <layout class="QFormLayout" name="layForm">
+      <item row="0" column="0"><widget class="QLabel" name="lblFluxo"><property name="text"><string>Fluxo:</string></property></widget></item>
+      <item row="0" column="1"><widget class="QComboBox" name="cbFlow"/></item>
+      <item row="1" column="0"><widget class="QLabel" name="lblData"><property name="text"><string>Data limite:</string></property></widget></item>
+      <item row="1" column="1"><widget class="QLineEdit" name="edDate"><property name="placeholderText"><string>AAAA-MM-DD (obrigatório em SAIDAS/ENTRADAS)</string></property></widget></item>
+      <item row="2" column="0"><widget class="QLabel" name="lblFiltro"><property name="text"><string>Filtro adicional:</string></property></widget></item>
+      <item row="2" column="1"><widget class="WhereBuilder" name="flowWhere" native="true"/></item>
+      <item row="3" column="1"><widget class="QCheckBox" name="chkContas"><property name="text"><string>Limpar também as contas vinculadas (senão apenas desvincula)</string></property></widget></item>
+      <item row="4" column="0"><widget class="QLabel" name="lblPlano"><property name="text"><string>Plano de contas do ajuste:</string></property></widget></item>
+      <item row="4" column="1">
+       <layout class="QHBoxLayout" name="layPlano">
+        <item><widget class="QComboBox" name="cbPlano"/></item>
+        <item><widget class="QPushButton" name="btnPlano"><property name="text"><string>↻</string></property><property name="maximumWidth"><number>28</number></property></widget></item>
+       </layout>
+      </item>
+      <item row="5" column="0"><widget class="QLabel" name="lblPlanoDesp"><property name="text"><string>Plano de contas (despesa):</string></property></widget></item>
+      <item row="5" column="1">
+       <layout class="QHBoxLayout" name="layPlanoDesp">
+        <item><widget class="QComboBox" name="cbPlanoDesp"/></item>
+       </layout>
+      </item>
+      <item row="6" column="0"><widget class="QLabel" name="lblRef"><property name="text"><string>Referência do ajuste:</string></property></widget></item>
+      <item row="6" column="1"><widget class="QComboBox" name="cbRef"/></item>
+      <item row="7" column="1"><widget class="QCheckBox" name="chkReneg"><property name="text"><string>Incluir contas RENEGOCIADAS cujos destinos já estão quitados</string></property></widget></item>
+           <item row="8" column="1"><widget class="QCheckBox" name="chkAvulsos"><property name="text"><string>Apagar também lançamentos avulsos (manuais e transferências) do período</string></property><property name="checked"><bool>true</bool></property></widget></item>
+     </layout>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="layBotoes">
+     <item><widget class="QPushButton" name="btnPrev"><property name="text"><string>Pré-visualizar fases ▶</string></property></widget></item>
+     <item><widget class="QPushButton" name="btnPack"><property name="text"><string>📦 Gerar pacote de limpeza</string></property></widget></item>
+     <item><spacer name="spBotoes"><property name="orientation"><enum>Qt::Orientation::Horizontal</enum></property><property name="sizeHint"><size><width>40</width><height>20</height></size></property></spacer></item>
+    </layout>
+   </item>
+   <item><widget class="QPlainTextEdit" name="txtFlow"><property name="placeholderText"><string>As fases geradas aparecem aqui para revisão.</string></property></widget></item>
+  </layout>
+ </widget>
+ <customwidgets>
+  <customwidget>
+   <class>WhereBuilder</class>
+   <extends>QWidget</extends>
+   <header>app.views.widgets.where_builder</header>
+   <container>0</container>
+  </customwidget>
+ </customwidgets>
+
+ <resources/>
+ <connections/>
+</ui>

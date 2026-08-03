@@ -49,7 +49,7 @@ import zipfile
 names = zipfile.ZipFile(z).namelist()
 assert {"script.sql", "executar.bat", "executar.sh"} <= set(names), names
 bat = zipfile.ZipFile(z).read("executar.bat").decode("cp1252")
-assert "gbak" in bat and "isql.exe" in bat and "_%TS%.gbak" in bat
+assert "gbak" in bat and "isql.exe" in bat and "_%TS%.fbk" in bat
 sqltxt = zipfile.ZipFile(z).read("script.sql").decode("cp1252")
 assert "SET NAMES WIN1252;" in sqltxt and "COMMIT;" in sqltxt
 print("ZIP:", z, names)

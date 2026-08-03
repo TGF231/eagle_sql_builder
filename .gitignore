@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+example*
+.ruff_cache
+.vscode
+tests
+*.fr3
+abrir_designer.bat
+diagrama_tables_eagle.txt

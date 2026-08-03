@@ -2,9 +2,10 @@
 import logging
 
 from PyQt6.QtCore import QAbstractTableModel, Qt
-from PyQt6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel,
-                             QMessageBox, QPushButton, QTableView, QVBoxLayout,
-                             QWidget)
+from PyQt6.QtGui import QCursor
+from PyQt6.QtWidgets import (QApplication, QComboBox, QFileDialog, QHBoxLayout,
+                             QLabel, QMessageBox, QPushButton, QTableView,
+                             QVBoxLayout, QWidget)
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +49,9 @@ class ResultsView(QWidget):
         self.base_sql: str | None = None
         self.page = 1
         self.has_next = False
+        self.all_mode = False
+        self.all_rows: list = []
+        self.all_headers: list = []
         self.last_export: str | None = None
 
         lay = QVBoxLayout(self)
@@ -83,8 +87,13 @@ class ResultsView(QWidget):
         self.lbl_page = QLabel("Página —")
         pag.addWidget(self.lbl_page)
         pag.addWidget(self.b_next)
+        self.b_all = QPushButton("Carregar tudo")
+        self.b_all.setToolTip("Busca o resultado completo em uma única consulta "
+                              "(limitado por ALL_ROWS_CAP na configuração)")
+        self.b_all.clicked.connect(self._load_all)
+        pag.addWidget(self.b_all)
         pag.addStretch()
-        hint = QLabel("Exportação salva a página exibida.")
+        hint = QLabel("Exportação: página exibida ou, com tudo carregado, o conjunto completo.")
         hint.setObjectName("hint")
         pag.addWidget(hint)
         lay.addLayout(pag)
@@ -98,15 +107,23 @@ class ResultsView(QWidget):
     def run_query(self, sql: str):
         """Define o SELECT base e carrega a primeira página."""
         self.base_sql = sql
+        self.all_mode = False
+        self.all_rows: list = []
+        self.all_headers: list = []
         self._go(1)
 
     def _size_changed(self, _):
-        if self.base_sql:
+        if self.all_mode:
+            self._go_memory(1)
+        elif self.base_sql:
             self._go(1)
 
     def _go(self, page: int):
         if not self.base_sql or page < 1:
             return
+        self.all_mode = False
+        self.all_rows: list = []
+        self.all_headers: list = []
         try:
             headers, rows, self.has_next = self.query_ctrl.execute_select_page(
                 self.base_sql, page, self.page_size)
@@ -120,29 +137,78 @@ class ResultsView(QWidget):
             last = first + len(rows) - 1
             self.lbl.setText((f"Linhas {first}–{last}" if rows else "0 linha(s)")
                              + f" · {len(headers)} coluna(s).")
-            self.grid.resizeColumnsToContents()
+            if len(rows) <= 2000:
+                self.grid.resizeColumnsToContents()
             self._update_nav()
         except Exception as e:
             log.exception("Falha ao carregar página %d", page)
             QMessageBox.critical(self, "Paginação", str(e))
 
+    def _go_memory(self, page: int):
+        """Pagina o resultado completo já em memória (sem novas consultas)."""
+        total = len(self.all_rows)
+        pages = max(1, -(-total // self.page_size))
+        page = min(max(1, page), pages)
+        self.page = page
+        lo = (page - 1) * self.page_size
+        rows = self.all_rows[lo:lo + self.page_size]
+        self.model.load(self.all_headers, rows)
+        self.lbl.setText(f"Linhas {lo + 1}–{lo + len(rows)} de {total} "
+                         f"(tudo em memória) · {len(self.all_headers)} coluna(s).")
+        if len(rows) <= 2000:
+            self.grid.resizeColumnsToContents()
+        self.has_next = page < pages
+        self._update_nav()
+
     def _update_nav(self):
+        if self.all_mode:
+            pages = max(1, -(-len(self.all_rows) // self.page_size))
+            self.b_prev.setEnabled(self.page > 1)
+            self.b_next.setEnabled(self.page < pages)
+            self.lbl_page.setText(f"Página {self.page}/{pages}")
+            return
         self.b_prev.setEnabled(self.page > 1 and self.base_sql is not None)
         self.b_next.setEnabled(self.has_next)
         self.lbl_page.setText(f"Página {self.page}" if self.base_sql else "Página —")
 
+    def _load_all(self):
+        if not self.base_sql:
+            QMessageBox.information(self, "Carregar tudo",
+                                    "Execute um SELECT primeiro.")
+            return
+        QApplication.setOverrideCursor(QCursor(Qt.CursorShape.WaitCursor))
+        self.lbl.setText("Carregando resultado completo…")
+        QApplication.processEvents()
+        try:
+            headers, rows, truncated = self.query_ctrl.execute_select_all(self.base_sql)
+            self.all_mode = True
+            self.all_headers, self.all_rows = headers, rows
+            self._go_memory(1)
+            if truncated:
+                QMessageBox.warning(self, "Carregar tudo",
+                                    f"Resultado atingiu o teto de {len(rows)} linhas.\n"
+                                    "Pode haver mais dados; refine o filtro ou ajuste "
+                                    "ALL_ROWS_CAP em app/config.py.")
+        except Exception as e:
+            log.exception("Carregar tudo falhou")
+            QMessageBox.critical(self, "Carregar tudo", str(e))
+        finally:
+            QApplication.restoreOverrideCursor()
+
     # ---------------- exportação ----------------
     def _export(self, kind: str):
-        if not self.model.rows:
+        exp_h = self.all_headers if self.all_mode else self.model.headers
+        exp_r = self.all_rows if self.all_mode else self.model.rows
+        if not exp_r:
             QMessageBox.information(self, "Exportar", "Execute um SELECT antes de exportar.")
             return
         flt = "Planilha Excel (*.xlsx)" if kind == "xlsx" else "CSV (*.csv)"
-        path, _ = QFileDialog.getSaveFileName(self, "Salvar resultado",
-                                              f"resultado_p{self.page}.{kind}", flt)
+        sug = f"resultado_completo.{kind}" if self.all_mode else f"resultado_p{self.page}.{kind}"
+        path, _ = QFileDialog.getSaveFileName(self, "Salvar resultado", sug, flt)
         if not path:
             return
         try:
-            self.query_ctrl.export_result(self.model.headers, self.model.rows, path)
+            self.query_ctrl.export_result(exp_h, exp_r, path)
             self.last_export = path
             QMessageBox.information(self, "Exportar", f"Arquivo salvo:\n{path}")
         except Exception as e:

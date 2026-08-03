@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>1280</width><height>860</height></rect></property>
+  <property name="windowTitle"><string>Eagle SQL Builder - Firebird 2.5</string></property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="layMain">
+    <item>
+     <spacer name="horizontalSpacer">
+      <property name="orientation">
+       <enum>Qt::Orientation::Horizontal</enum>
+      </property>
+      <property name="sizeHint" stdset="0">
+       <size>
+        <width>40</width>
+        <height>20</height>
+       </size>
+      </property>
+     </spacer>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="grpConexao">
+      <property name="title"><string>Conexão Firebird 2.5</string></property>
+      <layout class="QGridLayout" name="layConexao" columnstretch="0,4,0,0,2,0,2,0">
+       <item row="0" column="0"><widget class="QLabel" name="lblFdb"><property name="text"><string>Arquivo .FDB:</string></property></widget></item><item row="0" column="1"><widget class="QLineEdit" name="edFdb"><property name="placeholderText"><string>C:\dados\EAGLE.FDB</string></property></widget></item><item row="0" column="2"><widget class="QPushButton" name="btnBrowse"><property name="text"><string>…</string></property></widget></item><item row="0" column="3"><widget class="QLabel" name="lblHost"><property name="text"><string>Host:</string></property></widget></item><item row="0" column="4"><widget class="QLineEdit" name="edHost"><property name="placeholderText"><string>vazio = local</string></property></widget></item><item row="0" column="5"><widget class="QLabel" name="lblAlias"><property name="text"><string>Alias:</string></property></widget></item><item row="0" column="6"><widget class="QComboBox" name="cbAlias"><property name="editable"><bool>true</bool></property><property name="minimumWidth"><number>170</number></property></widget></item><item row="0" column="7"><widget class="QPushButton" name="btnAliasReload"><property name="text"><string>↻</string></property></widget></item><item row="1" column="0"><widget class="QLabel" name="lblUser"><property name="text"><string>Usuário:</string></property></widget></item><item row="1" column="1"><widget class="QLineEdit" name="edUser"><property name="text"><string>SYSDBA</string></property></widget></item><item row="1" column="3"><widget class="QLabel" name="lblPwd"><property name="text"><string>Senha:</string></property></widget></item><item row="1" column="4" colspan="4"><widget class="QLineEdit" name="edPwd"><property name="echoMode"><enum>QLineEdit::EchoMode::Password</enum></property></widget></item><item row="2" column="0"><widget class="QLabel" name="lblFbBin"><property name="text"><string>Firebird bin:</string></property></widget></item><item row="2" column="1" colspan="7"><widget class="QLineEdit" name="edFbBin"></widget></item><item row="3" column="0"><widget class="QPushButton" name="btnConnect"><property name="text"><string>Conectar</string></property></widget></item><item row="3" column="1"><widget class="QPushButton" name="btnDdl"><property name="text"><string>Recarregar DDL (arquivo)</string></property></widget></item><item row="3" column="2" colspan="6"><widget class="QLabel" name="lblMeta"><property name="text"><string>Metadados: —</string></property></widget></item>
+      </layout>
+     </widget>
+    </item>
+    <item>
+     <widget class="QTabWidget" name="tabs">
+      <property name="currentIndex"><number>0</number></property>
+     </widget>
+    </item>
+    <item>
+     <widget class="QGroupBox" name="grpAvancado">
+      <property name="title"><string>Parâmetros avançados e geração do pacote</string></property>
+      <layout class="QGridLayout" name="layAvancado">
+       <item row="0" column="0"><widget class="QCheckBox" name="chkLoop"><property name="text"><string>Loop de Commit (UPDATE/DELETE)</string></property></widget></item><item row="0" column="1"><widget class="QLabel" name="lblBatch"><property name="text"><string>Rows/lote:</string></property></widget></item><item row="0" column="2"><widget class="QSpinBox" name="spBatch"><property name="maximum"><number>1000000</number></property><property name="minimum"><number>1</number></property><property name="value"><number>1000</number></property></widget></item><item row="0" column="3"><widget class="QLabel" name="lblIter"><property name="text"><string>Iterações:</string></property></widget></item><item row="0" column="4"><widget class="QSpinBox" name="spIter"><property name="maximum"><number>100000</number></property><property name="minimum"><number>1</number></property><property name="value"><number>50</number></property></widget></item><item row="0" column="5"><widget class="QPushButton" name="btnCalc"><property name="text"><string>🖩 Calcular</string></property></widget></item><item row="0" column="6"><widget class="QPushButton" name="btnPack"><property name="text"><string>📦 Gerar Pacote .ZIP</string></property></widget></item><item row="1" column="0"><widget class="QCheckBox" name="chkBackup"><property name="text"><string>Backup automático (gbak) antes de DML</string></property><property name="checked"><bool>true</bool></property></widget></item><item row="1" column="1"><widget class="QCheckBox" name="chkZipPwd"><property name="text"><string>Compactar com senha</string></property></widget></item><item row="1" column="2"><widget class="QLineEdit" name="edZipPwd"><property name="echoMode"><enum>QLineEdit::EchoMode::Password</enum></property><property name="enabled"><bool>false</bool></property></widget></item><item row="1" column="3"><widget class="QCheckBox" name="chkSh"><property name="text"><string>Gerar também executar.sh (Linux)</string></property></widget></item><item row="1" column="4" colspan="2"><widget class="QCheckBox" name="chkAttach"><property name="text"><string>Incluir último export no zip</string></property></widget></item><item row="1" column="6"><widget class="QPushButton" name="btnSnap"><property name="text"><string>📸 Snapshot</string></property></widget></item><item row="2" column="0" colspan="3"><widget class="QCheckBox" name="chkBlock"><property name="text"><string>EXECUTE BLOCK (dirigido pelo subselect)</string></property></widget></item><item row="2" column="3"><widget class="QLabel" name="lblWorkers"><property name="text"><string>Workers paralelos:</string></property></widget></item><item row="2" column="4"><widget class="QSpinBox" name="spWorkers"><property name="maximum"><number>8</number></property><property name="minimum"><number>1</number></property></widget></item><item row="2" column="5"><widget class="QComboBox" name="cbPart"></widget></item><item row="2" column="6"><widget class="QPushButton" name="btnRebuild"><property name="text"><string>🔁 Reconstruir</string></property></widget></item><item row="3" column="0" colspan="3"><widget class="QCheckBox" name="chkCkpt"><property name="text"><string>Checkpoint (retomar da última chave)</string></property><property name="checked"><bool>true</bool></property></widget></item><item row="3" column="3" colspan="3"><widget class="QCheckBox" name="chkPs"><property name="text"><string>PowerShell (.ps1 + launcher; cmd puro como fallback)</string></property><property name="checked"><bool>true</bool></property></widget></item><item row="4" column="0" colspan="3"><widget class="QCheckBox" name="chkTrig"><property name="text"><string>Inativar triggers das tabelas afetadas pelo DML</string></property></widget></item><item row="4" column="3" colspan="3"><widget class="QCheckBox" name="chkSweep"><property name="text"><string>Sweep (gfix -sweep) ao final</string></property><property name="checked"><bool>true</bool></property></widget></item>
+      </layout>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+  <widget class="QStatusBar" name="statusbar"/>
+  <action name="actDark">
+   <property name="checkable"><bool>true</bool></property>
+   <property name="text"><string>Tema escuro</string></property>
+   <property name="shortcut"><string>Ctrl+D</string></property>
+  </action>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

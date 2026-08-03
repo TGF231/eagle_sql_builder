@@ -34,6 +34,9 @@ class ForeignKey:
     columns: list[str]
     ref_table: str
     ref_columns: list[str]
+    name: str = ""
+    on_delete: str = ""
+    on_update: str = ""
 
 
 @dataclass
@@ -50,7 +53,11 @@ class Table:
 
 _CREATE_RE = re.compile(r"CREATE\s+TABLE\s+(\"[^\"]+\"|\w+)\s*\((.*)\)\s*;?\s*$", re.I | re.S)
 _PK_RE = re.compile(r"PRIMARY\s+KEY\s*\(([^)]+)\)", re.I)
-_FK_RE = re.compile(r"FOREIGN\s+KEY\s*\(([^)]+)\)\s*REFERENCES\s+(\"[^\"]+\"|\w+)\s*\(([^)]+)\)", re.I)
+_FK_RE = re.compile(
+    r"(?:CONSTRAINT\s+(\"[^\"]+\"|\w+)\s+)?FOREIGN\s+KEY\s*\(([^)]+)\)\s*"
+    r"REFERENCES\s+(\"[^\"]+\"|\w+)\s*\(([^)]+)\)"
+    r"(?:\s+ON\s+DELETE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|NO\s+ACTION))?"
+    r"(?:\s+ON\s+UPDATE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT|NO\s+ACTION))?", re.I)
 _TYPE_RE = re.compile(
     r"^(\"[^\"]+\"|\w+)\s+"
     r"((?:VARCHAR|CHAR|NUMERIC|DECIMAL)\s*\(\s*\d+\s*(?:,\s*\d+)?\s*\)"
@@ -122,9 +129,12 @@ def parse_ddl_text(text: str) -> dict[str, Table]:
                 fm = _FK_RE.search(d)
                 if fm:
                     tbl.fks.append(ForeignKey(
-                        columns=[_unquote(c) for c in fm.group(1).split(",")],
-                        ref_table=_unquote(fm.group(2)),
-                        ref_columns=[_unquote(c) for c in fm.group(3).split(",")],
+                        columns=[_unquote(c) for c in fm.group(2).split(",")],
+                        ref_table=_unquote(fm.group(3)),
+                        ref_columns=[_unquote(c) for c in fm.group(4).split(",")],
+                        name=_unquote(fm.group(1)) if fm.group(1) else "",
+                        on_delete=re.sub(r"\s+", " ", (fm.group(5) or "").upper()),
+                        on_update=re.sub(r"\s+", " ", (fm.group(6) or "").upper()),
                     ))
                 continue
             if du.startswith(("CONSTRAINT", "UNIQUE", "CHECK")):
@@ -145,3 +155,23 @@ def parse_ddl_file(path: str) -> dict[str, Table]:
     except OSError as e:
         log.error("Falha ao ler DDL %s: %s", path, e)
         raise
+
+
+_TRIGGER_RE = re.compile(
+    r"^\s*CREATE\s+(?:OR\s+ALTER\s+)?TRIGGER\s+(\"[^\"]+\"|\w+)"
+    r"(?:\s+FOR\s+(\"[^\"]+\"|\w+))?", re.I | re.M)
+
+
+def parse_triggers_text(text: str) -> dict[str, str]:
+    """{trigger: tabela}. Triggers de banco (sem FOR) ficam com tabela ''."""
+    return {_unquote(m.group(1)): (_unquote(m.group(2)) if m.group(2) else "")
+            for m in _TRIGGER_RE.finditer(text)}
+
+
+def parse_triggers_file(path: str) -> dict[str, str]:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return parse_triggers_text(f.read())
+    except OSError as e:
+        log.error("Falha ao ler DDL %s: %s", path, e)
+        return {}

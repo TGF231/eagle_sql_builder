@@ -9,3 +9,7 @@ QPlainTextEdit { font-family: Consolas, 'Courier New', monospace; font-size: 12p
 QTableWidget, QTableView { gridline-color: #d0d0d0; }
 QLabel#warn { color: #b03a00; }
 QLabel#hint { color: #666; font-size: 11px; }
+
+QToolButton#btnTheme { border: 1px solid #d5d9df; border-radius: 17px; padding: 4px; background: rgba(255,255,255,0.92); font-size: 16px; }
+QToolButton#btnTheme:hover { background: #e2ecf7; }
+QToolButton#btnTheme:checked { background: #cfe0f5; }

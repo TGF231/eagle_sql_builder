@@ -95,7 +95,12 @@ class FirebirdConnection:
         try:
             cur.execute(sql)
             headers = [d[0].strip() for d in cur.description]
-            rows = cur.fetchmany(max_rows)
+            rows = []
+            while len(rows) < max_rows:
+                chunk = cur.fetchmany(min(50_000, max_rows - len(rows)))
+                if not chunk:
+                    break
+                rows.extend(chunk)
             return headers, rows
         finally:
             cur.close()
@@ -110,6 +115,23 @@ class FirebirdConnection:
         if base == "BLOB":
             return "BLOB SUB_TYPE TEXT" if subtype == 1 else "BLOB"
         return base
+
+    def load_triggers(self) -> dict[str, str]:
+        """{trigger: tabela} de usuário ativos (RDB$SYSTEM_FLAG=0, não inativos)."""
+        if not self.connected:
+            raise RuntimeError("Sem conexão ativa.")
+        cur = self._con.cursor()
+        try:
+            cur.execute("""SELECT TRIM(RDB$TRIGGER_NAME),
+                                  TRIM(COALESCE(RDB$RELATION_NAME, ''))
+                           FROM RDB$TRIGGERS
+                           WHERE COALESCE(RDB$SYSTEM_FLAG,0)=0
+                             AND COALESCE(RDB$TRIGGER_INACTIVE,0)=0
+                           ORDER BY 1""")
+            return {r[0]: r[1] for r in cur.fetchall()}
+        finally:
+            cur.close()
+            self._con.rollback()
 
     def load_metadata(self) -> dict[str, Table]:
         """Metadados reais do banco via RDB$ (fonte primária quando conectado)."""
